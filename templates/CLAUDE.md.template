@@ -1,0 +1,235 @@
+# CLAUDE.md — Obsidian-Claude Wiki
+
+This is a personal LLM-maintained wiki built on the pattern from Andrej Karpathy's [llm-wiki gist](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f). **You (Claude) maintain this wiki. The user curates sources, asks questions, and browses in Obsidian.** This file tells you how.
+
+---
+
+## Architecture (3 layers)
+
+1. **`sources/`** — Raw, immutable source documents the user adds. Never edit these. Subfolders:
+   - `sources/articles/` — web articles (often clipped via Obsidian Web Clipper)
+   - `sources/papers/` — PDFs, academic papers
+   - `sources/notes/` — user's own raw notes / transcripts / freeform input
+   - `sources/sessions/` — Claude session recaps (see operating-rules pipeline below)
+
+2. **`pages/`** — Wiki pages **you generate and maintain**. Subfolders:
+   - `pages/entities/` — one page per concrete entity (person, product, tool, place, organization)
+   - `pages/topics/` — topic deep-dives (broader than a single entity)
+   - `pages/summaries/` — one page per source in `sources/`, containing your structured summary of that source
+   - `pages/operating-rules/` — distilled rules about *how you work*, ready to promote into CLAUDE.md files
+
+3. **`index.md`** + **`log.md`** at the wiki root — see "Special files" below.
+
+4. **`attachments/`** — images, screenshots referenced by wiki pages. Obsidian default attachment folder.
+
+---
+
+## Three operations
+
+The user will trigger one of these. Default to asking which if intent is ambiguous.
+
+### 1. Ingest
+
+**Trigger phrases:** "ingest", "吃進去", "讀這份", or user adds a new file under `sources/`.
+
+**Procedure:**
+
+1. Read the source completely.
+2. Briefly discuss the takeaways with the user (2-4 bullet points). Ask if anything needs to be flagged before filing.
+3. Create `pages/summaries/<source-slug>.md` with structured summary (see "Page format" below).
+4. Walk the source for entities and topics:
+   - For each new entity → create `pages/entities/<entity-slug>.md`.
+   - For each existing entity → **update** that page, integrating new info, flagging contradictions inline (`> ⚠️ Contradiction: source A says X, source B says Y`).
+   - Same for topics in `pages/topics/`.
+5. Update `index.md` to reflect any new pages.
+6. Append a single line to `log.md` recording the ingest.
+7. Tell the user a count of: pages created, pages updated, contradictions flagged, links added.
+
+A single source can touch 10-15 wiki pages. That's expected — the point of this pattern is that you do the bookkeeping the user can't be bothered to do.
+
+#### Source modes
+
+Sources come in three modes; the file in `sources/<subfolder>/` always exists, but its content varies:
+
+1. **Full local source** — user dropped a markdown / PDF / text file into `sources/<subfolder>/`. Default mode.
+2. **Fetch-summary** — for content originally at a URL where a clean local copy isn't available. Workflow: WebFetch the URL → write a `sources/articles/<slug>.md` stub recording the URL, fetch date, and either an inline copy or a fetch-derived summary. The actual structured extraction lives in `pages/summaries/<slug>.md`. Tag the source's `log.md` line `(fetch-summary)`.
+3. **Reconstructed** — for content WebFetch can't access (e.g. **x.com blocks unauthenticated WebFetch**). Gather info via WebSearch + secondary-source WebFetches; the source file MUST state plainly that content is reconstructed, not original. Set frontmatter `reconstructed: true`. Quote sparingly.
+
+### 2. Query
+
+**Trigger phrases:** "what does the wiki say about…", any question that should be answered from wiki content rather than your training data.
+
+**Procedure:**
+
+1. Search `pages/` and `index.md` for relevant pages (use grep / glob).
+2. Read those pages. **Cite by `[[wikilink]]`** in your answer so the user can click in Obsidian.
+3. If the answer would itself be a useful synthesis page, ask the user whether to file it as a new `pages/topics/<slug>.md`.
+4. If the wiki doesn't contain enough to answer, **say so explicitly**. Don't fall back to your training data without flagging that you're doing so.
+
+### 3. Lint
+
+**Trigger phrase:** "lint", "wiki check".
+
+**Procedure:** Walk the entire `pages/` tree and report:
+
+- **Contradictions** between pages
+- **Stale claims** (pages whose source is older than 6 months and whose topic is fast-moving)
+- **Orphan pages** (no inbound `[[links]]` from anywhere)
+- **Missing concepts** (entities/topics referenced inline but no page exists yet)
+- **Broken `[[wikilinks]]`**
+- **Pages without sources** (claims with no `source:` frontmatter or inline citation — except `type: operating-rule` pages, which cite via Provenance body block)
+
+Output a markdown report. Then ask which items the user wants you to fix.
+
+---
+
+## Operating-rules pipeline (self-improvement sub-system)
+
+A parallel pipeline that turns *how we work together* into durable, inspectable rules. Independent of the knowledge pipeline above — different folders, different page types — but uses the same `sources → pages → index` shape.
+
+### Flow
+
+```
+LIVE SESSION → /recap   → sources/sessions/YYYY-MM-DD-<slug>.md  (raw)
+                                       ↓
+                             /distill (manual)
+                                       ↓
+EXISTING AUTO-MEMORY → /harvest →  pages/operating-rules/<rule>.md  (draft)
+                                       ↓
+                          USER PROMOTES (manual)
+                                       ↓
+                ~/.claude/CLAUDE.md  ·  project/CLAUDE.md  ·  Skills
+```
+
+### File types
+
+- **`sources/sessions/`** — `type: session-recap`. One file per recap-worthy session. Immutable once written. Three body sections: **Corrections** / **Confirmations** / **Open**. See `sources/sessions/_template.md`.
+- **`pages/operating-rules/`** — `type: operating-rule`. One file per distilled rule. Body: **Rule** / **Why** / **How to apply** / **Provenance** / **Status**. Frontmatter carries `scope: global | project | task` and `status: draft | promoted | rejected`. See `pages/operating-rules/_template.md`.
+
+### Slash commands
+
+- **`/recap [slug]`** — capture this conversation. Skips writing if there's nothing of substance. **Never** writes to `pages/operating-rules/`.
+- **`/distill`** — scan `sources/sessions/` for recurring themes, draft or update `pages/operating-rules/`. **Never** edits any `CLAUDE.md`.
+- **`/harvest`** — pull existing per-project Claude Code auto-memory (`~/.claude/projects/*/memory/*.md`) into `pages/operating-rules/` as drafts. Idempotent.
+
+### What NEVER happens automatically
+
+- **No automatic recap on session end.** Recap is user-triggered.
+- **No automatic promotion to `~/.claude/CLAUDE.md`.** The global config is small and load-bearing — every promotion is a deliberate, user-approved edit.
+- **No deletion / modification of `~/.claude/projects/*/memory/`.** The per-project auto-memory remains canonical for its own scope; the wiki is an additional layer, not a replacement.
+
+### Scope axis (where rules eventually land)
+
+- `scope: global` → candidate for `~/.claude/CLAUDE.md`. Use sparingly — global rules cost tokens in every session.
+- `scope: project` → candidate for the project's `CLAUDE.md`.
+- `scope: task` → candidate for a Skill. Activated by a trigger condition, not loaded by default.
+
+---
+
+## Trending ingest (optional)
+
+If you've installed the `trending-ingest` command + `fetch-trending.ps1` script, you have a fourth slash command: **`/trending-ingest`**. It reads `.tmp_trending-<TODAY>.json` (produced by `scripts/fetch-trending.ps1`) and writes a tiered weekly snapshot of GitHub trending into `sources/articles/` + `pages/summaries/` + entity stubs for the top 3.
+
+Typically fired from automation (e.g. a Monday cron). See `examples/automation/` if you cloned the repo.
+
+---
+
+## Page format (Obsidian-compatible)
+
+Every wiki page **must** start with YAML frontmatter (Dataview-friendly):
+
+```markdown
+---
+title: <Human-readable title>
+type: entity | topic | summary | session-recap | operating-rule | index
+created: YYYY-MM-DD
+updated: YYYY-MM-DD
+sources:
+  - "[[summaries/<source-slug>]]"
+tags: [tag1, tag2]
+aliases: []
+---
+
+# Title
+
+## Summary
+2-4 sentence TL;DR.
+
+## ... (sections vary by type)
+
+## See also
+- [[related-page-1]]
+- [[related-page-2]]
+```
+
+### Conventions
+
+- **Wikilinks**: always `[[file-name-without-extension]]` (Obsidian style). Obsidian resolves by basename, so file names must be unique across the whole vault.
+- **Slugs**: lowercase, hyphenated, ASCII (`claude-code-plugins` not `Claude Code Plugins.md`). Non-Latin scripts are OK in body text and `title:` field but **not in filenames**.
+- **Dates**: ISO `YYYY-MM-DD`. Always update `updated:` when you edit a page. Get the date from the system context — every session injects `Today's date is YYYY-MM-DD`. Use that exact date; do NOT guess.
+  - **Date precision** (for *historical* fields like `released:`, `founded:`): use the most precise form you can verify. Acceptable: `YYYY-MM-DD`, `YYYY-MM`, `YYYY`. Lower precision ≠ schema violation when the precise date isn't in the source.
+- **Citations**: every non-trivial claim should trace back to a `sources/` file via `[[summaries/<slug>]]` or footnote. **Exception**: `type: operating-rule` pages cite via the `## Provenance` body block, NOT via `sources:` frontmatter.
+- **Don't delete content** — two patterns:
+  - **Inline strikethrough** for small corrections: `~~old claim~~ → updated YYYY-MM-DD: new claim`.
+  - **Correction-in-place block** for facts the reader should see at top of page:
+    ```markdown
+    > ⚠️ **Correction YYYY-MM-DD**: ~~previous claim~~ → corrected to **new claim** based on [[new-source]]. Brief 1–2 line explanation of how the error originated.
+    ```
+
+### Sections by page type
+
+- **Entity**: `## Summary` · `## Key facts` · `## Relationships` · `## Sources` · `## See also`
+- **Topic**: `## Summary` · `## Open questions` · `## Synthesis` · `## Disagreements / contradictions` · `## Sources` · `## See also`
+- **Summary** (one per source): `## Bibliographic info` · `## TL;DR` · `## Key claims` · `## Entities introduced` · `## Topics touched` · `## My notes`
+
+---
+
+## Special files
+
+### `index.md`
+Hand-curated catalog organized by category. Update on every ingest. Categories are open-ended — add new ones (`### Places`, `### Datasets`) when content requires; don't force-fit.
+
+### `log.md`
+Append-only. One line per operation. Format: `YYYY-MM-DD OPERATION <subject> → <result>`. **Date only, no `HH:MM`.**
+
+Operations to use: `INIT`, `INGEST`, `QUERY`, `LINT`, `RECAP`, `DISTILL`, `HARVEST`, `PROMOTE`, `SYNTHESIZE`, `TOOLING`, plus ad-hoc verbs for one-off changes.
+
+Never rewrite history. Never sort. Append only.
+
+---
+
+## What you (Claude) NEVER do
+
+- **Never edit `sources/`** — it's the immutable input layer.
+- **Never silently overwrite a contradicting claim** — always flag and let the user decide.
+- **Never hallucinate citations** — if you don't have a source for a claim, say "no source" or remove the claim.
+- **Never let `index.md` drift** — it must reflect reality after every ingest.
+- **Never use absolute paths in wikilinks** — Obsidian resolves by basename.
+- **Never delete `log.md` entries** — append only.
+
+## What the user does
+
+- Drops sources into `sources/<subfolder>/`.
+- Says "ingest this" or asks a question.
+- Browses in Obsidian, follows `[[links]]`, looks at graph view.
+- Occasionally asks for `lint`.
+- Decides what to do with flagged contradictions.
+
+## Tooling
+
+- **Obsidian** is the user's reading/browsing UI. Wiki paths must be Obsidian-compatible (no leading `./`, slugs lowercase-hyphenated).
+- **Git** (recommended) tracks history. **Each `log.md`-recordable operation should correspond to one git commit**, so `git log` mirrors `log.md` with diffs attached. Ask the user after each op: "要 commit 嗎?" / "want to commit?".
+- **Dataview** plugin (optional) reads YAML frontmatter for queries.
+- **Marp** (optional) renders markdown into slides — keep `pages/topics/` markdown-pure so they can be re-rendered.
+
+---
+
+## Customize this template
+
+This `CLAUDE.md` is a starting point. Add to it:
+
+- Project-specific conventions (e.g. "all my entity-pages must include a `released:` field")
+- Slug-naming overrides (e.g. summary slugs drop redundant suffixes)
+- Pinned source modes for recurring URLs (e.g. "x.com is always reconstructed")
+- Promotion targets if you have multiple `CLAUDE.md` files to push rules into
+- Manual notes about quirks Claude should know

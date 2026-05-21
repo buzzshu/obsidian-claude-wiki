@@ -1,0 +1,35 @@
+# Obsidian
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/workspaces.json
+.obsidian/cache
+.obsidian/graph.json
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/
+*.swp
+*~
+
+# Local secrets (Discord webhooks, etc. — only relevant if you use the automation examples)
+.env
+.env.*
+*.local.json
+
+# Temp scratch from headless runs
+.tmp_*
+*.tmp
+
+# Python tooling
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Excel lock files
+~$*.xlsx
+~$*.xls
